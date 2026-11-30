@@ -1,0 +1,377 @@
+package com.senza.addons;
+
+import android.app.Activity;
+import android.content.res.Configuration;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.MenuItem;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class SenzaAddonsActivity extends Activity {
+
+    private LinearLayout root;
+    private boolean night;
+    private boolean suppress;
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+
+    private TextView rootStatus;
+    private Switch tapSwitch;
+    private TextView tapStatus;
+    private Switch bypassSwitch;
+    private TextView bypassStatus;
+    private LinearLayout domainHolder;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        setTheme(android.R.style.Theme_DeviceDefault_DayNight);
+        super.onCreate(savedInstanceState);
+        setTitle("Senza Addon's");
+        if (getActionBar() != null) getActionBar().setDisplayHomeAsUpEnabled(true);
+        night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(night ? 0xFF000000 : 0xFFF2F2F7);
+        sv.setFillViewport(true);
+        sv.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                int bottom = insets.getInsets(WindowInsets.Type.systemBars()).bottom;
+                v.setPadding(0, 0, 0, bottom);
+                return insets;
+            }
+        });
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(8), dp(16), dp(24));
+        sv.addView(root, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        setContentView(sv);
+
+        buildRootCard();
+        buildTapRotationCard();
+        buildBypassCard();
+        domainHolder = new LinearLayout(this);
+        domainHolder.setOrientation(LinearLayout.VERTICAL);
+        root.addView(domainHolder, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshAll();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        io.shutdownNow();
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == android.R.id.home) {
+            finish();
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
+    // ---------- kartu ----------
+
+    private void buildRootCard() {
+        LinearLayout c = card("Akses Root");
+        rootStatus = body("Memeriksa…");
+        c.addView(rootStatus);
+        Button b = button("Periksa ulang");
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                refreshAll();
+            }
+        });
+        c.addView(b);
+    }
+
+    private void buildTapRotationCard() {
+        LinearLayout c = card("Tap Rotation");
+        c.addView(body("Matikan tombol saran rotasi layar. Auto-rotate dan sensor tidak diubah."));
+        tapSwitch = new Switch(this);
+        tapSwitch.setText("Nonaktifkan Tap Rotation");
+        tapSwitch.setTextColor(textColor());
+        tapSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                if (suppress) return;
+                TapRotation.Outcome o = TapRotation.apply(SenzaAddonsActivity.this, checked);
+                suppress = true;
+                tapSwitch.setChecked(TapRotation.isDisabled(SenzaAddonsActivity.this));
+                suppress = false;
+                setStatus(tapStatus, o.status, o.info);
+            }
+        });
+        c.addView(tapSwitch);
+        tapStatus = body("");
+        c.addView(tapStatus);
+    }
+
+    private void buildBypassCard() {
+        LinearLayout c = card("Bypass Charging");
+        c.addView(body("Node: " + BypassCharging.NODE));
+        bypassSwitch = new Switch(this);
+        bypassSwitch.setText("Aktifkan Bypass Charging");
+        bypassSwitch.setTextColor(textColor());
+        bypassSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton b, final boolean checked) {
+                if (suppress) return;
+                bypassSwitch.setEnabled(false);
+                io.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        final BypassCharging.State s = BypassCharging.apply(SenzaAddonsActivity.this, checked);
+                        ui.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                showBypass(s);
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        c.addView(bypassSwitch);
+        bypassStatus = body("");
+        c.addView(bypassStatus);
+    }
+
+    private void showBypass(BypassCharging.State s) {
+        suppress = true;
+        bypassSwitch.setEnabled(s.status == Status.ENABLED || s.status == Status.DISABLED);
+        bypassSwitch.setChecked(s.status == Status.ENABLED);
+        suppress = false;
+        setStatus(bypassStatus, s.status, s.info);
+    }
+
+    private void refreshAll() {
+        TapRotation.Outcome t = TapRotation.current(this);
+        suppress = true;
+        tapSwitch.setChecked(t.status == Status.ENABLED);
+        suppress = false;
+        setStatus(tapStatus, t.status, t.info);
+
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                final boolean rootOk = RootShell.isRootAvailable();
+                final String err = rootOk ? "" : RootShell.lastError();
+                final BypassCharging.State s = BypassCharging.read();
+                final List<CpuGpu.Domain> domains = CpuGpu.discover();
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isDestroyed()) return;
+                        if (rootOk) {
+                            setStatus(rootStatus, Status.ENABLED, "Root tersedia (uid 0)");
+                        } else {
+                            setStatus(rootStatus, Status.PERMISSION_DENIED,
+                                    "Root ditolak. Di KernelSU Next beri izin root ke Settings (system, UID 1000)."
+                                            + (err.isEmpty() ? "" : " [" + err + "]"));
+                        }
+                        showBypass(s);
+                        showDomains(domains, rootOk);
+                    }
+                });
+            }
+        });
+    }
+
+    // ---------- CPU / GPU ----------
+
+    private void showDomains(List<CpuGpu.Domain> domains, boolean rootOk) {
+        domainHolder.removeAllViews();
+        if (domains.isEmpty()) {
+            LinearLayout c = cardIn(domainHolder, "CPU / GPU");
+            TextView st = body("");
+            c.addView(st);
+            if (!rootOk) {
+                setStatus(st, Status.PERMISSION_DENIED, "Butuh akses root untuk membaca frekuensi.");
+            } else {
+                setStatus(st, Status.UNSUPPORTED,
+                        "Kernel tidak melaporkan daftar frekuensi (cpufreq policy / devfreq GPU).");
+            }
+            return;
+        }
+        for (CpuGpu.Domain d : domains) addDomainCard(d);
+    }
+
+    private void addDomainCard(final CpuGpu.Domain d) {
+        LinearLayout c = cardIn(domainHolder, d.title);
+        final TextView cur = body("Saat ini: " + d.summary());
+        c.addView(cur);
+
+        final List<String> labels = new ArrayList<String>();
+        for (Long f : d.freqs) labels.add(d.mhz(f));
+
+        final Spinner sMin = spinner(labels, d.freqs.indexOf(d.min));
+        final Spinner sMax = spinner(labels, d.freqs.indexOf(d.max));
+        c.addView(body("Frekuensi minimum"));
+        c.addView(sMin);
+        c.addView(body("Frekuensi maksimum"));
+        c.addView(sMax);
+
+        final Spinner sGov;
+        if (!d.govs.isEmpty()) {
+            sGov = spinner(d.govs, d.govs.indexOf(d.gov));
+            c.addView(body("Governor"));
+            c.addView(sGov);
+        } else {
+            sGov = null;
+        }
+
+        final TextView st = body("");
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        final Button apply = button("Terapkan");
+        final Button reset = button("Reset");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        row.addView(apply, lp);
+        row.addView(reset, lp);
+        c.addView(row);
+        c.addView(st);
+
+        apply.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                final int iMin = sMin.getSelectedItemPosition();
+                final int iMax = sMax.getSelectedItemPosition();
+                if (iMin < 0 || iMax < 0) return;
+                final String gov = (sGov == null || sGov.getSelectedItemPosition() < 0) ? null
+                        : d.govs.get(sGov.getSelectedItemPosition());
+                runDomain(st, cur, d, new DomainJob() {
+                    @Override
+                    public CpuGpu.Outcome run() {
+                        return CpuGpu.apply(SenzaAddonsActivity.this, d, d.freqs.get(iMin), d.freqs.get(iMax), gov);
+                    }
+                });
+            }
+        });
+        reset.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                runDomain(st, cur, d, new DomainJob() {
+                    @Override
+                    public CpuGpu.Outcome run() {
+                        return CpuGpu.reset(SenzaAddonsActivity.this, d);
+                    }
+                });
+            }
+        });
+    }
+
+    private interface DomainJob {
+        CpuGpu.Outcome run();
+    }
+
+    private void runDomain(final TextView st, final TextView cur, final CpuGpu.Domain d, final DomainJob job) {
+        st.setText("Memproses…");
+        st.setTextColor(textColor());
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                final CpuGpu.Outcome o = job.run();
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isDestroyed()) return;
+                        cur.setText("Saat ini: " + d.summary());
+                        setStatus(st, o.status, o.msg);
+                    }
+                });
+            }
+        });
+    }
+
+    // ---------- helper UI ----------
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private int textColor() {
+        return night ? 0xFFFFFFFF : 0xFF000000;
+    }
+
+    private LinearLayout card(String title) {
+        return cardIn(root, title);
+    }
+
+    private LinearLayout cardIn(LinearLayout parent, String title) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(night ? 0xFF1C1C1E : 0xFFFFFFFF);
+        g.setCornerRadius(dp(20));
+        c.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        parent.addView(c, lp);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(17);
+        t.setTextColor(textColor());
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        c.addView(t);
+        return c;
+    }
+
+    private TextView body(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(13);
+        t.setTextColor(night ? 0xFFAEAEB2 : 0xFF3C3C43);
+        t.setPadding(0, dp(6), 0, dp(2));
+        return t;
+    }
+
+    private Button button(String s) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setAllCaps(false);
+        return b;
+    }
+
+    private Spinner spinner(List<String> items, int selected) {
+        Spinner sp = new Spinner(this);
+        ArrayAdapter<String> ad = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items);
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sp.setAdapter(ad);
+        if (selected >= 0) sp.setSelection(selected);
+        return sp;
+    }
+
+    private void setStatus(TextView t, Status s, String info) {
+        t.setText("Status: " + s.label + (info == null || info.isEmpty() ? "" : "\n" + info));
+        t.setTextColor(s.color);
+    }
+}

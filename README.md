@@ -1,0 +1,20 @@
+# SenzaAddons17 — Tahap 2
+
+Modul `classes5.dex` untuk menu "Senza Addon's" di TranSettings.apk.
+Nama class tetap `com.senza.addons.SenzaAddonsActivity`, jadi manifest tidak perlu diubah.
+
+## Isi Tahap 2
+- Kartu Akses Root (cek uid 0 lewat su)
+- A. Tap Rotation — Settings.Secure `show_rotation_suggestions`, nilai asli disimpan & dipulihkan
+- G. Bypass Charging — `/sys/devices/platform/charger/bypass_charger`, tulis lalu baca ulang
+- D. CPU & GPU — frekuensi min/max + governor, hanya nilai yang dilaporkan kernel; tombol Reset
+
+## Build
+1. Push isi folder ini ke repo GitHub (branch `main`).
+2. Tunggu Actions "Build classes5.dex" selesai, unduh artifact `classes5-dex`.
+3. Ganti `classes5.dex` di dalam APK: lewat MT Manager, atau
+   `python3 inject_dex.py TranSettings.apk classes5.dex TranSettings_new.apk`
+4. Jangan tanda tangani APK (sesuai aturan prompt).
+
+## Syarat saat dipakai
+- Beri izin root ke **Settings (system, UID 1000)** di KernelSU Next, kalau tidak, semua fitur sysfs berstatus Permission Denied.
