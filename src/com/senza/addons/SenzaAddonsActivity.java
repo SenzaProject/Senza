@@ -37,6 +37,10 @@ public class SenzaAddonsActivity extends Activity {
     private Switch bypassSwitch;
     private TextView bypassStatus;
     private LinearLayout domainHolder;
+    private TextView profileStatus;
+    private Spinner dnsSpinner;
+    private TextView dnsStatus;
+    private List<CpuGpu.Domain> lastDomains = new ArrayList<CpuGpu.Domain>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,6 +72,8 @@ public class SenzaAddonsActivity extends Activity {
         buildRootCard();
         buildTapRotationCard();
         buildBypassCard();
+        buildProfileCard();
+        buildDnsCard();
         domainHolder = new LinearLayout(this);
         domainHolder.setOrientation(LinearLayout.VERTICAL);
         root.addView(domainHolder, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -177,6 +183,7 @@ public class SenzaAddonsActivity extends Activity {
         tapSwitch.setChecked(t.status == Status.ENABLED);
         suppress = false;
         setStatus(tapStatus, t.status, t.info);
+        refreshDns();
 
         io.execute(new Runnable() {
             @Override
@@ -197,11 +204,100 @@ public class SenzaAddonsActivity extends Activity {
                                             + (err.isEmpty() ? "" : " [" + err + "]"));
                         }
                         showBypass(s);
+                        lastDomains = domains;
                         showDomains(domains, rootOk);
+                        showProfile(domains, rootOk);
                     }
                 });
             }
         });
+    }
+
+    // ---------- Mode Performa ----------
+
+    private void buildProfileCard() {
+        LinearLayout c = card("Mode Performa");
+        c.addView(body("Mengatur batas frekuensi CPU & GPU. Seimbang = nilai bawaan perangkat."));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        for (int i = 0; i < Profile.NAMES.length; i++) {
+            final int idx = i;
+            Button b = button(Profile.NAMES[i]);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    runProfile(idx);
+                }
+            });
+            row.addView(b, lp);
+        }
+        c.addView(row);
+        profileStatus = body("");
+        c.addView(profileStatus);
+    }
+
+    private void runProfile(final int idx) {
+        profileStatus.setText("Memproses…");
+        profileStatus.setTextColor(textColor());
+        final List<CpuGpu.Domain> snapshot = lastDomains;
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                final CpuGpu.Outcome o = Profile.apply(SenzaAddonsActivity.this, snapshot, idx);
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isDestroyed()) return;
+                        setStatus(profileStatus, o.status, o.msg);
+                        refreshAll();
+                    }
+                });
+            }
+        });
+    }
+
+    private void showProfile(List<CpuGpu.Domain> domains, boolean rootOk) {
+        if (domains.isEmpty()) {
+            setStatus(profileStatus, rootOk ? Status.UNSUPPORTED : Status.PERMISSION_DENIED,
+                    rootOk ? "Kernel tidak melaporkan daftar frekuensi." : "Butuh akses root.");
+            return;
+        }
+        int cur = Profile.detect(this, domains);
+        if (cur == Profile.CUSTOM) {
+            setStatus(profileStatus, Status.DISABLED, "Profil aktif: Kustom (diatur manual)");
+        } else {
+            setStatus(profileStatus, Status.ENABLED, "Profil aktif: " + Profile.NAMES[cur]);
+        }
+    }
+
+    // ---------- DNS ----------
+
+    private void buildDnsCard() {
+        LinearLayout c = card("DNS (Private DNS)");
+        c.addView(body("Memakai DNS-over-TLS. Jika hostname tidak bisa dijangkau, pilih Otomatis untuk memulihkan."));
+        dnsSpinner = spinner(java.util.Arrays.asList(Dns.options()), 0);
+        c.addView(dnsSpinner);
+        Button b = button("Terapkan");
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                int pos = dnsSpinner.getSelectedItemPosition();
+                if (pos < 0) return;
+                Dns.Outcome o = Dns.apply(SenzaAddonsActivity.this, pos);
+                setStatus(dnsStatus, o.status, o.info);
+                if (o.index >= 0) dnsSpinner.setSelection(o.index);
+            }
+        });
+        c.addView(b);
+        dnsStatus = body("");
+        c.addView(dnsStatus);
+    }
+
+    private void refreshDns() {
+        Dns.Outcome o = Dns.current(this);
+        if (o.index >= 0) dnsSpinner.setSelection(o.index);
+        setStatus(dnsStatus, o.status, o.info);
     }
 
     // ---------- CPU / GPU ----------

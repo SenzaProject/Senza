@@ -1,4 +1,4 @@
-# SenzaAddons17 — Tahap 2
+# SenzaAddons17 — Tahap 3
 
 Modul `classes5.dex` untuk menu "Senza Addon's" di TranSettings.apk.
 Nama class tetap `com.senza.addons.SenzaAddonsActivity`, jadi manifest tidak perlu diubah.
@@ -8,6 +8,9 @@ Nama class tetap `com.senza.addons.SenzaAddonsActivity`, jadi manifest tidak per
 - A. Tap Rotation — Settings.Secure `show_rotation_suggestions`, nilai asli disimpan & dipulihkan
 - G. Bypass Charging — `/sys/devices/platform/charger/bypass_charger`, tulis lalu baca ulang
 - D. CPU & GPU — frekuensi min/max + governor, hanya nilai yang dilaporkan kernel; tombol Reset
+
+- Tahap 3 — Mode Performa: Hemat Daya (max ≈60% daftar frekuensi), Seimbang (nilai bawaan), Performa (min ≈60%, max tertinggi); profil aktif dihitung dari nilai live
+- Tahap 3 — DNS: Otomatis / Mati / Cloudflare / Google / Quad9 / AdGuard lewat Private DNS (DoT), diverifikasi baca ulang. OpenDNS belum dimasukkan (hostname DoT-nya belum terverifikasi)
 
 ## Build
 1. Push isi folder ini ke repo GitHub (branch `main`).
