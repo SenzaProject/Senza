@@ -1,4 +1,4 @@
-# SenzaAddons17 — Tahap 3
+# SenzaAddons17 — Tahap 4
 
 Modul `classes5.dex` untuk menu "Senza Addon's" di TranSettings.apk.
 Nama class tetap `com.senza.addons.SenzaAddonsActivity`, jadi manifest tidak perlu diubah.
@@ -11,6 +11,8 @@ Nama class tetap `com.senza.addons.SenzaAddonsActivity`, jadi manifest tidak per
 
 - Tahap 3 — Mode Performa: Hemat Daya (max ≈60% daftar frekuensi), Seimbang (nilai bawaan), Performa (min ≈60%, max tertinggi); profil aktif dihitung dari nilai live
 - Tahap 3 — DNS: Otomatis / Mati / Cloudflare / Google / Quad9 / AdGuard lewat Private DNS (DoT), diverifikasi baca ulang. OpenDNS belum dimasukkan (hostname DoT-nya belum terverifikasi)
+- Tahap 4 — zRAM 6/7/8 GB: swapoff → reset → disksize → mkswap → swapon, algoritma kompresi dipertahankan, diverifikasi dari disksize + /proc/swaps; gagal di tengah = ukuran lama dipulihkan; tombol Kembalikan bawaan
+- Tahap 4 — Bersihkan Latar Belakang: `am kill-all`, menampilkan RAM tersedia sebelum/sesudah
 
 ## Build
 1. Push isi folder ini ke repo GitHub (branch `main`).

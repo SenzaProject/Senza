@@ -40,6 +40,11 @@ public class SenzaAddonsActivity extends Activity {
     private TextView profileStatus;
     private Spinner dnsSpinner;
     private TextView dnsStatus;
+    private TextView zramStatus;
+    private Spinner zramSpinner;
+    private Button zramApply;
+    private Button zramRestore;
+    private TextView ramStatus;
     private List<CpuGpu.Domain> lastDomains = new ArrayList<CpuGpu.Domain>();
 
     @Override
@@ -74,6 +79,8 @@ public class SenzaAddonsActivity extends Activity {
         buildBypassCard();
         buildProfileCard();
         buildDnsCard();
+        buildZramCard();
+        buildRamCard();
         domainHolder = new LinearLayout(this);
         domainHolder.setOrientation(LinearLayout.VERTICAL);
         root.addView(domainHolder, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -89,7 +96,7 @@ public class SenzaAddonsActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        io.shutdownNow();
+        io.shutdown(); // tanpa interrupt: operasi zRAM tidak boleh terpotong
     }
 
     @Override
@@ -191,6 +198,7 @@ public class SenzaAddonsActivity extends Activity {
                 final boolean rootOk = RootShell.isRootAvailable();
                 final String err = rootOk ? "" : RootShell.lastError();
                 final BypassCharging.State s = BypassCharging.read();
+                final Zram.Info z = Zram.read();
                 final List<CpuGpu.Domain> domains = CpuGpu.discover();
                 ui.post(new Runnable() {
                     @Override
@@ -207,6 +215,7 @@ public class SenzaAddonsActivity extends Activity {
                         lastDomains = domains;
                         showDomains(domains, rootOk);
                         showProfile(domains, rootOk);
+                        showZram(z);
                     }
                 });
             }
@@ -269,6 +278,131 @@ public class SenzaAddonsActivity extends Activity {
         } else {
             setStatus(profileStatus, Status.ENABLED, "Profil aktif: " + Profile.NAMES[cur]);
         }
+    }
+
+    // ---------- zRAM ----------
+
+    private void buildZramCard() {
+        LinearLayout c = card("zRAM");
+        c.addView(body("Ubah ukuran swap terkompresi (zram0). Butuh root."));
+        List<String> sizes = new ArrayList<String>();
+        sizes.add("6 GB");
+        sizes.add("7 GB");
+        sizes.add("8 GB");
+        zramSpinner = spinner(sizes, 0);
+        c.addView(zramSpinner);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        zramApply = button("Terapkan");
+        zramRestore = button("Kembalikan bawaan");
+        row.addView(zramApply, lp);
+        row.addView(zramRestore, lp);
+        c.addView(row);
+        zramStatus = body("");
+        c.addView(zramStatus);
+
+        zramApply.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                final long bytes = (6L + zramSpinner.getSelectedItemPosition()) * 1024L * 1024L * 1024L;
+                confirmZram("Ubah zRAM ke " + Zram.gb(bytes) + "?", new Runnable() {
+                    @Override
+                    public void run() {
+                        runZram(false, bytes);
+                    }
+                });
+            }
+        });
+        zramRestore.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                confirmZram("Kembalikan zRAM ke ukuran bawaan?", new Runnable() {
+                    @Override
+                    public void run() {
+                        runZram(true, 0);
+                    }
+                });
+            }
+        });
+    }
+
+    private void confirmZram(String title, final Runnable go) {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage("Swap dimatikan sementara dan dibuat ulang. Isi zRAM dipindah ke RAM; jika RAM hampir penuh "
+                        + "proses bisa lambat atau aplikasi tertutup. Tutup aplikasi berat dulu.")
+                .setPositiveButton("Lanjut", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        go.run();
+                    }
+                })
+                .setNegativeButton("Batal", null)
+                .show();
+    }
+
+    private void runZram(final boolean restore, final long bytes) {
+        zramApply.setEnabled(false);
+        zramRestore.setEnabled(false);
+        zramStatus.setText("Memproses… (bisa beberapa detik)");
+        zramStatus.setTextColor(textColor());
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                final Zram.Info r = restore ? Zram.restoreOriginal(SenzaAddonsActivity.this)
+                        : Zram.apply(SenzaAddonsActivity.this, bytes);
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isDestroyed()) return;
+                        zramApply.setEnabled(true);
+                        zramRestore.setEnabled(true);
+                        setStatus(zramStatus, r.status, r.msg);
+                    }
+                });
+            }
+        });
+    }
+
+    private void showZram(Zram.Info z) {
+        boolean ok = z.status == Status.ENABLED || z.status == Status.DISABLED;
+        zramApply.setEnabled(ok);
+        zramRestore.setEnabled(ok);
+        setStatus(zramStatus, z.status, z.msg);
+    }
+
+    // ---------- Bersihkan latar belakang ----------
+
+    private void buildRamCard() {
+        LinearLayout c = card("Bersihkan Latar Belakang");
+        c.addView(body("Menutup proses latar belakang yang aman dihentikan (am kill-all)."));
+        final Button b = button("Bersihkan sekarang");
+        c.addView(b);
+        ramStatus = body("");
+        c.addView(ramStatus);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                b.setEnabled(false);
+                ramStatus.setText("Memproses…");
+                ramStatus.setTextColor(textColor());
+                io.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        final CpuGpu.Outcome o = Ram.killBackground();
+                        ui.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (isDestroyed()) return;
+                                b.setEnabled(true);
+                                setStatus(ramStatus, o.status, o.msg);
+                            }
+                        });
+                    }
+                });
+            }
+        });
     }
 
     // ---------- DNS ----------

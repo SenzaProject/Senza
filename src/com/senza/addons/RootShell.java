@@ -32,6 +32,10 @@ final class RootShell {
     private static volatile boolean rootOk = false;
 
     static Result run(String command) {
+        return run(command, 10);
+    }
+
+    static Result run(String command, int timeoutSec) {
         Process p = null;
         try {
             p = new ProcessBuilder("su", "-c", command).start();
@@ -41,7 +45,7 @@ final class RootShell {
             final ByteArrayOutputStream be = new ByteArrayOutputStream();
             Thread t1 = pump(so, bo);
             Thread t2 = pump(se, be);
-            boolean done = p.waitFor(10, TimeUnit.SECONDS);
+            boolean done = p.waitFor(timeoutSec, TimeUnit.SECONDS);
             if (!done) {
                 p.destroyForcibly();
                 return new Result(-2, "", "Timeout menjalankan perintah");
