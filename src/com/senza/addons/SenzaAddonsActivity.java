@@ -45,6 +45,11 @@ public class SenzaAddonsActivity extends Activity {
     private Button zramApply;
     private Button zramRestore;
     private TextView ramStatus;
+    private Switch sleepSwitch;
+    private TextView sleepStatus;
+    private Spinner sleepDelay;
+    private Button sleepWl;
+    private boolean sleepInit;
     private Switch restoreSwitch;
     private TextView restoreStatus;
     private List<CpuGpu.Domain> lastDomains = new ArrayList<CpuGpu.Domain>();
@@ -83,6 +88,7 @@ public class SenzaAddonsActivity extends Activity {
         buildDnsCard();
         buildZramCard();
         buildRamCard();
+        buildSleepCard();
         buildRestoreCard();
         domainHolder = new LinearLayout(this);
         domainHolder.setOrientation(LinearLayout.VERTICAL);
@@ -203,6 +209,7 @@ public class SenzaAddonsActivity extends Activity {
                 final String err = rootOk ? "" : RootShell.lastError();
                 final BypassCharging.State s = BypassCharging.read();
                 final Zram.Info z = Zram.read();
+                final SleepMode.Info sm = SleepMode.status(SenzaAddonsActivity.this);
                 final List<CpuGpu.Domain> domains = CpuGpu.discover();
                 ui.post(new Runnable() {
                     @Override
@@ -220,6 +227,7 @@ public class SenzaAddonsActivity extends Activity {
                         showDomains(domains, rootOk);
                         showProfile(domains, rootOk);
                         showZram(z);
+                        showSleep(sm);
                     }
                 });
             }
@@ -407,6 +415,193 @@ public class SenzaAddonsActivity extends Activity {
                 });
             }
         });
+    }
+
+    // ---------- Mode Tidur ----------
+
+    private static final int[] SLEEP_DELAYS = {30, 60, 300};
+
+    private void buildSleepCard() {
+        LinearLayout c = card("Mode Tidur");
+        c.addView(body("Saat layar mati, semua app pihak ketiga ditutup kecuali whitelist. "
+                + "App yang ditutup tidak bisa menampilkan notifikasi sampai dibuka lagi."));
+        sleepSwitch = new Switch(this);
+        sleepSwitch.setText("Aktifkan Mode Tidur");
+        sleepSwitch.setTextColor(textColor());
+        c.addView(sleepSwitch);
+
+        c.addView(body("Jeda setelah layar mati"));
+        List<String> labels = new ArrayList<String>();
+        labels.add("30 detik");
+        labels.add("1 menit");
+        labels.add("5 menit");
+        int cur = 1;
+        for (int i = 0; i < SLEEP_DELAYS.length; i++) {
+            if (SLEEP_DELAYS[i] == SleepMode.delaySeconds(this)) cur = i;
+        }
+        sleepDelay = spinner(labels, cur);
+        c.addView(sleepDelay);
+        sleepDelay.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> parent, View v, int pos, long id) {
+                if (!sleepInit) {
+                    sleepInit = true;
+                    return;
+                }
+                SleepMode.saveDelay(SenzaAddonsActivity.this, SLEEP_DELAYS[pos]);
+            }
+
+            @Override
+            public void onNothingSelected(android.widget.AdapterView<?> parent) {
+            }
+        });
+
+        sleepWl = button("Whitelist");
+        c.addView(sleepWl);
+        sleepWl.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openWhitelist();
+            }
+        });
+        sleepStatus = body("");
+        c.addView(sleepStatus);
+
+        sleepSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton b, final boolean checked) {
+                if (suppress) return;
+                if (!checked) {
+                    runSleep(false);
+                    return;
+                }
+                suppress = true;
+                sleepSwitch.setChecked(false);
+                suppress = false;
+                new android.app.AlertDialog.Builder(SenzaAddonsActivity.this)
+                        .setTitle("Aktifkan Mode Tidur?")
+                        .setMessage("Semua app pihak ketiga di luar whitelist akan ditutup paksa setiap layar mati. "
+                                + "Masukkan ke whitelist: app VPN, jam alarm, pemutar musik, dan app pesan yang harus "
+                                + "tetap menerima notifikasi. Keyboard, launcher, accessibility, dialer, SMS, dan "
+                                + "manager root dilindungi otomatis.")
+                        .setPositiveButton("Aktifkan", new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int w) {
+                                runSleep(true);
+                            }
+                        })
+                        .setNegativeButton("Batal", null)
+                        .show();
+            }
+        });
+        updateWlLabel();
+    }
+
+    private void updateWlLabel() {
+        sleepWl.setText("Whitelist (" + SleepMode.whitelist(this).size() + " app)");
+    }
+
+    private void runSleep(final boolean enable) {
+        sleepSwitch.setEnabled(false);
+        sleepStatus.setText("Memproses…");
+        sleepStatus.setTextColor(textColor());
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                final SleepMode.Info i = enable ? SleepMode.enable(SenzaAddonsActivity.this)
+                        : SleepMode.disable(SenzaAddonsActivity.this);
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isDestroyed()) return;
+                        sleepSwitch.setEnabled(true);
+                        showSleep(i);
+                    }
+                });
+            }
+        });
+    }
+
+    private void showSleep(SleepMode.Info i) {
+        suppress = true;
+        sleepSwitch.setChecked(Prefs.get(this).getBoolean(SleepMode.P_ENABLED, false));
+        suppress = false;
+        setStatus(sleepStatus, i.status, i.msg);
+        updateWlLabel();
+    }
+
+    private void openWhitelist() {
+        sleepWl.setEnabled(false);
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                final android.content.pm.PackageManager pm = getPackageManager();
+                final List<android.content.pm.ApplicationInfo> apps = new ArrayList<android.content.pm.ApplicationInfo>();
+                for (android.content.pm.ApplicationInfo a : pm.getInstalledApplications(0)) {
+                    if ((a.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0
+                            && !a.packageName.equals(getPackageName())) {
+                        apps.add(a);
+                    }
+                }
+                final java.util.Map<String, String> labelOf = new java.util.HashMap<String, String>();
+                for (android.content.pm.ApplicationInfo a : apps) {
+                    labelOf.put(a.packageName, String.valueOf(a.loadLabel(pm)));
+                }
+                java.util.Collections.sort(apps, new java.util.Comparator<android.content.pm.ApplicationInfo>() {
+                    @Override
+                    public int compare(android.content.pm.ApplicationInfo x, android.content.pm.ApplicationInfo y) {
+                        return labelOf.get(x.packageName).compareToIgnoreCase(labelOf.get(y.packageName));
+                    }
+                });
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isDestroyed()) return;
+                        sleepWl.setEnabled(true);
+                        showWhitelistDialog(apps, labelOf);
+                    }
+                });
+            }
+        });
+    }
+
+    private void showWhitelistDialog(final List<android.content.pm.ApplicationInfo> apps,
+                                     java.util.Map<String, String> labelOf) {
+        if (apps.isEmpty()) {
+            setStatus(sleepStatus, Status.UNSUPPORTED, "Tidak ada app pihak ketiga terpasang.");
+            return;
+        }
+        final java.util.Set<String> saved = SleepMode.whitelist(this);
+        final CharSequence[] items = new CharSequence[apps.size()];
+        final boolean[] checked = new boolean[apps.size()];
+        for (int i = 0; i < apps.size(); i++) {
+            String pkg = apps.get(i).packageName;
+            items[i] = labelOf.get(pkg);
+            checked[i] = saved.contains(pkg);
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Whitelist Mode Tidur")
+                .setMultiChoiceItems(items, checked, new android.content.DialogInterface.OnMultiChoiceClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which, boolean isChecked) {
+                        checked[which] = isChecked;
+                    }
+                })
+                .setPositiveButton("Simpan", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int w) {
+                        java.util.Set<String> result = new java.util.HashSet<String>(saved);
+                        for (int i = 0; i < apps.size(); i++) {
+                            String pkg = apps.get(i).packageName;
+                            if (checked[i]) result.add(pkg);
+                            else result.remove(pkg);
+                        }
+                        SleepMode.saveWhitelist(SenzaAddonsActivity.this, result);
+                        updateWlLabel();
+                    }
+                })
+                .setNegativeButton("Batal", null)
+                .show();
     }
 
     // ---------- Pulihkan saat boot ----------

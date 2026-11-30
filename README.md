@@ -1,4 +1,4 @@
-# SenzaAddons17 — Tahap 5
+# SenzaAddons17 — Tahap 6
 
 Modul `classes5.dex` untuk menu "Senza Addon's" di TranSettings.apk.
 Nama class tetap `com.senza.addons.SenzaAddonsActivity`, jadi manifest tidak perlu diubah.
@@ -14,6 +14,8 @@ Nama class tetap `com.senza.addons.SenzaAddonsActivity`, jadi manifest tidak per
 - Tahap 4 — zRAM 6/7/8 GB: swapoff → reset → disksize → mkswap → swapon, algoritma kompresi dipertahankan, diverifikasi dari disksize + /proc/swaps; gagal di tengah = ukuran lama dipulihkan; tombol Kembalikan bawaan
 - Tahap 4 — Bersihkan Latar Belakang: `am kill-all`, menampilkan RAM tersedia sebelum/sesudah
 - Tahap 5 — Pulihkan Saat Boot: receiver BOOT_COMPLETED menerapkan ulang zRAM, batas CPU/GPU, dan Bypass Charging terakhir (hanya jika nilai berbeda; menunggu root hingga ~60 dtk). Ada saklar dan tombol "Pulihkan sekarang".
+- Tahap 6 — Mode Tidur: daemon root `scripts/sleepd.sh` (diuji dengan simulasi) menutup app pihak ketiga (am force-stop) setelah layar mati melewati jeda 30 dtk / 1 mnt / 5 mnt, kecuali whitelist dan app yang dilindungi otomatis (keyboard aktif, launcher, accessibility, notification listener, dialer, SMS, manager root). Ikut dipulihkan saat boot. Kode `SleepScript.java` dihasilkan dari `.sh`: `python3 tools/gen_script.py`.
+- Tahap 6 tidak mengubah manifest; cukup ganti `classes5.dex` pada APK Tahap 5.
 
 ## Build
 1. Push isi folder ini ke repo GitHub (branch `main`).

@@ -82,6 +82,16 @@ final class Restore {
             }
         }
 
+        if (p.getBoolean(SleepMode.P_ENABLED, false)) {
+            SleepMode.Info si = SleepMode.start(c);
+            if (si.status == Status.ENABLED) {
+                done++;
+            } else {
+                fail++;
+                log.append("Mode Tidur: ").append(si.msg).append("\n");
+            }
+        }
+
         String summary = done + " dipulihkan, " + fail + " gagal"
                 + (log.length() > 0 ? "\n" + log.toString().trim() : "");
         p.edit().putString("restore_last", summary).apply();
