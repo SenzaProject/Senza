@@ -45,6 +45,8 @@ public class SenzaAddonsActivity extends Activity {
     private Button zramApply;
     private Button zramRestore;
     private TextView ramStatus;
+    private Switch restoreSwitch;
+    private TextView restoreStatus;
     private List<CpuGpu.Domain> lastDomains = new ArrayList<CpuGpu.Domain>();
 
     @Override
@@ -81,6 +83,7 @@ public class SenzaAddonsActivity extends Activity {
         buildDnsCard();
         buildZramCard();
         buildRamCard();
+        buildRestoreCard();
         domainHolder = new LinearLayout(this);
         domainHolder.setOrientation(LinearLayout.VERTICAL);
         root.addView(domainHolder, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -191,6 +194,7 @@ public class SenzaAddonsActivity extends Activity {
         suppress = false;
         setStatus(tapStatus, t.status, t.info);
         refreshDns();
+        refreshRestore();
 
         io.execute(new Runnable() {
             @Override
@@ -403,6 +407,59 @@ public class SenzaAddonsActivity extends Activity {
                 });
             }
         });
+    }
+
+    // ---------- Pulihkan saat boot ----------
+
+    private void buildRestoreCard() {
+        LinearLayout c = card("Pulihkan Saat Boot");
+        c.addView(body("Menerapkan ulang zRAM, batas CPU/GPU, dan Bypass Charging yang terakhir Anda atur "
+                + "setelah perangkat menyala. Tap Rotation dan DNS tersimpan otomatis oleh sistem."));
+        restoreSwitch = new Switch(this);
+        restoreSwitch.setText("Aktifkan pemulihan saat boot");
+        restoreSwitch.setTextColor(textColor());
+        restoreSwitch.setChecked(Restore.enabled(this));
+        restoreSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                Prefs.get(SenzaAddonsActivity.this).edit().putBoolean(Restore.PREF_ENABLED, checked).apply();
+            }
+        });
+        c.addView(restoreSwitch);
+        final Button b = button("Pulihkan sekarang");
+        c.addView(b);
+        restoreStatus = body("");
+        c.addView(restoreStatus);
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                b.setEnabled(false);
+                restoreStatus.setText("Memproses…");
+                restoreStatus.setTextColor(textColor());
+                io.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        final String r = Restore.run(SenzaAddonsActivity.this, false);
+                        ui.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (isDestroyed()) return;
+                                b.setEnabled(true);
+                                restoreStatus.setText("Hasil: " + r);
+                                restoreStatus.setTextColor(textColor());
+                                refreshAll();
+                            }
+                        });
+                    }
+                });
+            }
+        });
+    }
+
+    private void refreshRestore() {
+        String last = Prefs.get(this).getString("restore_last", null);
+        restoreStatus.setText(last == null ? "Belum pernah berjalan." : "Terakhir: " + last);
+        restoreStatus.setTextColor(night ? 0xFFAEAEB2 : 0xFF3C3C43);
     }
 
     // ---------- DNS ----------

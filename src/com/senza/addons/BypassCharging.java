@@ -64,7 +64,11 @@ final class BypassCharging {
             return new State(Status.APPLY_FAILED, after,
                     "Nilai setelah ditulis: " + after + " (diharapkan " + target + ")" + why);
         }
-        if (!enable) p.edit().remove(PREF_ORIG).apply();
+        if (enable) {
+            p.edit().putBoolean("bypass_last", true).apply();
+        } else {
+            p.edit().remove(PREF_ORIG).remove("bypass_last").apply();
+        }
         return read();
     }
 }

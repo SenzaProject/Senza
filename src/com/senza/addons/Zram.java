@@ -94,6 +94,7 @@ final class Zram {
             return new Info(Status.APPLY_FAILED, now.bytes, now.algo, now.active,
                     "Verifikasi gagal: disksize=" + now.bytes + ", swap aktif=" + now.active);
         }
+        p.edit().putLong("zram_last", targetBytes).apply();
         return now;
     }
 
@@ -103,7 +104,7 @@ final class Zram {
             return new Info(Status.DISABLED, -1, null, false, "Belum ada perubahan; zRAM masih bawaan.");
         }
         Info r = apply(c, p.getLong(P_SIZE, 0));
-        if (r.status == Status.ENABLED) p.edit().remove(P_SIZE).remove(P_ALGO).apply();
+        if (r.status == Status.ENABLED) p.edit().remove(P_SIZE).remove(P_ALGO).remove("zram_last").apply();
         return r;
     }
 
